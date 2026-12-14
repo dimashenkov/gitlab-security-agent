@@ -674,3 +674,25 @@ def test_only_the_journal_renderer_produces_the_trusted_type():
 
     assert len(constructing) == 1, constructing
     assert "crash_journal.py" in constructing[0]
+
+
+# ------------------------------------------ the headline counts what was read
+def test_a_review_that_read_the_whole_diff_does_not_say_zero_files():
+    """svc-payments-api PR 386: 7 files read through get_diff, headline said 0."""
+    outcome = _outcome(files_examined=[],
+                       exposures=[("a.py", "get_diff"), ("b.py", "get_diff"), ("a.py", "read_file")])
+    markdown = _render(outcome)
+    assert "2 files examined" in markdown
+    assert "0 files examined" not in markdown
+
+
+def test_a_file_opened_and_in_the_diff_is_counted_once():
+    outcome = _outcome(files_examined=["a.py"], exposures=[("a.py", "get_diff")])
+    assert "1 file examined" in _render(outcome)
+
+
+def test_search_hits_do_not_inflate_the_headline():
+    """One grep prints lines from up to 300 files; they were not reviewed."""
+    outcome = _outcome(files_examined=[], exposures=[("app/a.py", "get_diff")] +
+                       [("vendor/x{}.js".format(i), "search_code") for i in range(40)])
+    assert "1 file examined" in _render(outcome)

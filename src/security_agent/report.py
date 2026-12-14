@@ -304,7 +304,7 @@ def _meta_line(cfg: Config, outcome: ScanOutcome) -> List[str]:
     bits = [
         "{} mode".format(outcome.mode),
         "{} file{} examined".format(
-            len(outcome.files_examined), "" if len(outcome.files_examined) == 1 else "s"),
+            len(outcome.files_reviewed()), "" if len(outcome.files_reviewed()) == 1 else "s"),
         "{} tool call{}".format(
             len(outcome.tool_calls), "" if len(outcome.tool_calls) == 1 else "s"),
         "{} turn{}".format(outcome.turns, "" if outcome.turns == 1 else "s"),

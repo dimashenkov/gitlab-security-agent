@@ -1547,6 +1547,25 @@ class ScanOutcome:
         """
         return self.metrics.verified > 0
 
+    def files_reviewed(self) -> List[str]:
+        """Every file whose contents reached the reviewer, opened or not.
+
+        The headline count. `files_examined` alone is what the agent opened by
+        name, so a review that read the whole change through `get_diff` and
+        opened nothing printed "0 files examined" under a summary that said it
+        reviewed all seven (svc-payments-api PR 386, 2026-12-14).
+
+        A `search_code` hit is not counted: one grep prints a line from up to
+        300 files, and a one-file change would then claim hundreds reviewed.
+        """
+        seen = list(self.files_examined)
+        for path, channel in self.exposures:
+            if channel == "search_code":
+                continue
+            if path and path not in seen:
+                seen.append(path)
+        return seen
+
     def total_usage(self) -> Usage:
         """Every stage's usage, with the stages nobody counted still in it.
 
