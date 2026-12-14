@@ -390,8 +390,8 @@ def _footer(
 
     rows = [
         ("Reviewed", "{} file{} · {} tool call{} · {} turn{}".format(
-            len(outcome.files_examined),
-            "" if len(outcome.files_examined) == 1 else "s",
+            len(outcome.files_reviewed()),
+            "" if len(outcome.files_reviewed()) == 1 else "s",
             len(outcome.tool_calls), "" if len(outcome.tool_calls) == 1 else "s",
             outcome.turns, "" if outcome.turns == 1 else "s")),
         ("Citations", "{} accepted, {} rejected".format(m.citations_accepted, rejected)),

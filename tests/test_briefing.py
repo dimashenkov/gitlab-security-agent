@@ -156,3 +156,25 @@ class TestTheAuthorCannotCloseTheirOwnFence:
         text = self._briefed(git_repo, mr_description="whatever")
         opening = next(ln for ln in text.splitlines() if ln.startswith("<<<"))
         assert text.index("attempt to manipulate") < text.index(opening)
+
+
+class TestForgeWording:
+    """The model repeats the briefing's words in its summary, so they must be the forge's."""
+
+    def test_a_github_pull_request_is_not_called_a_merge_request(self, git_repo):
+        text = build(cfg_with(kind="github", mr_iid="385"), ws_for(git_repo), "diff")
+        assert "**Pull request:** #385" in text
+        assert "reviewing a pull request" in text
+        assert "!385" not in text
+        assert "merge request" not in text.replace("UNTRUSTED_MERGE_REQUEST_TEXT", "").lower()
+
+    def test_a_github_description_block_says_pull_request(self, git_repo):
+        cfg = cfg_with(kind="github", mr_iid="385", mr_description="Adds GBP.")
+        text = build(cfg, ws_for(git_repo), "diff")
+        assert "opened this pull request" in text
+        assert "merge request" not in text.replace("UNTRUSTED_MERGE_REQUEST_TEXT", "").lower()
+
+    def test_gitlab_keeps_its_own_wording(self, git_repo):
+        text = build(cfg_with(kind="gitlab", mr_iid="7"), ws_for(git_repo), "diff")
+        assert "**Merge request:** !7" in text
+        assert "reviewing a merge request" in text
