@@ -259,6 +259,34 @@ def _header(cfg: Config, outcome: ScanOutcome, decision: Decision) -> List[str]:
     return ["## ✅ AI security review — no findings reported"]
 
 
+# How many names the coverage line lists before it says how many more there are.
+COVERAGE_NAMES = 8
+
+
+def _coverage_line(cov) -> str:
+    """How much of the change the reviewer saw, without contradicting the headline.
+
+    svc-wallet PR 33 (2026-12-15): the headline said "10 files examined", and
+    this line said "0 of 9 changed file(s) opened", then listed 8 names. All 9
+    had reached the reviewer whole through `get_diff`, which is what the
+    headline counts, and the list was cut at 8 with nothing saying so.
+    """
+    opened = len([f for f in cov.changed if f in set(cov.examined)])
+    unopened = cov.unopened
+    names = ", ".join(_code_span(f) for f in unopened[:COVERAGE_NAMES])
+    if len(unopened) > COVERAGE_NAMES:
+        names += " and {} more".format(len(unopened) - COVERAGE_NAMES)
+    # Not gated on `diff_truncated`: that flag stays set for the run once any
+    # one diff is cut, a single file's included, while `whole_diff_delivered`
+    # is set only by a whole-change diff that was not cut (tools.py).
+    if cov.whole_diff_delivered:
+        head = "**Coverage:** the whole diff of all {} changed file(s) was read; " \
+               "{} opened in full".format(len(cov.changed), opened)
+        return head + ("" if cov.complete else " — seen only in the diff: " + names)
+    return "**Coverage:** {} of {} changed file(s) opened{}".format(
+        opened, len(cov.changed), "" if cov.complete else " — not opened: " + names)
+
+
 def _tokens_line(usage) -> str:
     """The token row, or the sentence that replaces it when it would be a lie.
 
@@ -778,14 +806,7 @@ def _coverage_section(cfg: Config, outcome: ScanOutcome, decision: Decision) -> 
     m = outcome.metrics
     cov = outcome.coverage
     if cov.changed:
-        lines += [
-            "**Coverage:** {} of {} changed file(s) opened{}".format(
-                len([f for f in cov.changed if f in set(cov.examined)]),
-                len(cov.changed),
-                "" if cov.complete else " — not opened: " + ", ".join(
-                    _code_span(f) for f in cov.unopened[:8])),
-            "",
-        ]
+        lines += [_coverage_line(cov), ""]
     if cov.deleted:
         # Deletions are filtered out of `changed` — that list is what a reviewer
         # is asked to open, and a deleted file cannot be opened — so until this
