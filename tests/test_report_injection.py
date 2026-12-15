@@ -696,3 +696,46 @@ def test_search_hits_do_not_inflate_the_headline():
     outcome = _outcome(files_examined=[], exposures=[("app/a.py", "get_diff")] +
                        [("vendor/x{}.js".format(i), "search_code") for i in range(40)])
     assert "1 file examined" in _render(outcome)
+
+
+# ------------------------------- the coverage line agrees with the headline
+def _coverage_outcome(changed, examined, whole_diff):
+    from security_agent.models import Coverage
+    outcome = _outcome(files_examined=list(examined),
+                       exposures=[(f, "get_diff") for f in changed])
+    outcome.coverage = Coverage(changed=list(changed), examined=list(examined),
+                                whole_diff_delivered=whole_diff)
+    return outcome
+
+
+def test_a_change_read_whole_in_the_diff_is_not_reported_as_unseen():
+    """svc-wallet PR 33: all 9 files were in the diff; the line said 0 of 9 opened."""
+    changed = ["f{}.cs".format(i) for i in range(9)]
+    markdown = _render(_coverage_outcome(changed, [], whole_diff=True))
+    assert "the whole diff of all 9 changed file(s) was read; 0 opened in full" in markdown
+    assert "0 of 9 changed file(s) opened" not in markdown
+
+
+def test_the_list_of_unopened_files_says_how_many_it_left_out():
+    """svc-wallet PR 33: 9 unopened files, 8 names, nothing said about the ninth."""
+    changed = ["f{}.cs".format(i) for i in range(9)]
+    for whole in (True, False):
+        markdown = _render(_coverage_outcome(changed, [], whole_diff=whole))
+        assert "`f7.cs` and 1 more" in markdown
+        assert "`f8.cs`" not in markdown
+
+
+def test_without_the_whole_diff_the_line_still_counts_only_opened_files():
+    changed = ["a.py", "b.py"]
+    markdown = _render(_coverage_outcome(changed, ["a.py"], whole_diff=False))
+    assert "1 of 2 changed file(s) opened — not opened: `b.py`" in markdown
+
+
+def test_a_cut_single_file_diff_does_not_hide_a_later_whole_diff():
+    """`diff_truncated` stays set for the run after any one cut diff, such as
+    `get_diff {path: big.py}`; a later uncut whole diff was still read."""
+    changed = ["f{}.cs".format(i) for i in range(3)]
+    outcome = _coverage_outcome(changed, [], whole_diff=True)
+    outcome.coverage.diff_truncated = True
+    markdown = _render(outcome)
+    assert "the whole diff of all 3 changed file(s) was read" in markdown
