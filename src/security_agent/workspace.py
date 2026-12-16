@@ -29,6 +29,7 @@ from typing import List, Optional, Sequence, Tuple
 # and the citation check numbering them another is how a finding comes to
 # cite a line the reader never saw.
 from .evidence import lines_of
+from .generated import classify as generated_reason
 
 log = logging.getLogger(__name__)
 
@@ -2387,6 +2388,52 @@ def unreadable_source_paths(ws: "Workspace") -> List[str]:
     except WorkspaceError:
         return []
     return [obj.path for obj in objects if obj.unreadable_source]
+
+
+# Prose, not code. A change to one is disclosed in the coverage line like any
+# other file, but it is not what a security reviewer is answerable for having
+# read, and naming forty Markdown notes in a reminder would send the reviewer to
+# read notes instead of code (svc-wallet PR 36: 44 of 51 unopened files).
+DOC_SUFFIXES = frozenset({".md", ".markdown", ".txt", ".rst", ".adoc"})
+# Written by a tool, not a person, and often too large to arrive whole even on
+# their own: a lockfile diff of 200 000 characters is cut mid-file, so a review
+# could never clear it and every file-by-file review would come out partial.
+LOCKFILE_NAMES = frozenset({
+    "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml",
+    "bun.lockb", "poetry.lock", "Pipfile.lock", "uv.lock", "pdm.lock",
+    "Gemfile.lock", "Cargo.lock", "go.sum", "composer.lock",
+    "packages.lock.json", "gradle.lockfile", "mix.lock", "pubspec.lock",
+    "Podfile.lock", "flake.lock",
+})
+
+
+def reviewable_source_paths(ws: "Workspace") -> List[str]:
+    """Changed paths whose diff the reviewer is answerable for having seen.
+
+    Source with reviewable text, deletions included (a removed control is in
+    the removed lines). Left out: assets and renames with no text, documents
+    (`DOC_SUFFIXES`), and source git will not print, which
+    `unreadable_source_paths` already reports as a hole of its own.
+
+    Swallowed to an empty list on the same terms as its neighbours: a git
+    invocation that fails must not take down a review already done.
+    """
+    try:
+        objects = ws.changed_objects()
+    except WorkspaceError:
+        return []
+    out = []
+    for obj in objects:
+        if obj.unreadable_source or not obj.has_reviewable_text or not obj.looks_like_source:
+            continue
+        name = obj.path.rsplit("/", 1)[-1]
+        dot = name.rfind(".")
+        if dot > 0 and name[dot:].lower() in DOC_SUFFIXES:
+            continue
+        if name in LOCKFILE_NAMES or name.endswith(".snap") or generated_reason(obj.path):
+            continue
+        out.append(obj.path)
+    return out
 
 
 def inventory_notes(ws: "Workspace") -> Tuple[List[Tuple[str, str]], List[str]]:

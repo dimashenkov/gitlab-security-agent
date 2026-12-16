@@ -38,6 +38,7 @@ from .workspace import (
     FileTooLarge,
     Workspace,
     WorkspaceError,
+    reviewable_source_paths,
     unreadable_source_paths,
 )
 
@@ -125,6 +126,20 @@ class Session:
     # whole and uncut. See `ToolResult.whole_diff` for why this one fact is the
     # completeness rule and line-by-line accounting is not.
     whole_diff_delivered: bool = False
+    # Paths whose diff reached the model whole: no cut at either ceiling, and
+    # delivered (set on `apply`, like everything here). The per-file
+    # counterpart of `whole_diff_delivered`, for a reviewer that read the
+    # change file by file. svc-wallet PR 37 (2026-12-15) asked for 11 files one
+    # at a time and never saw 9 source files of 25, `EventApplier.cs` among them.
+    diffs_whole: List[str] = field(default_factory=list)
+    # `finish_review` named the unseen source files once. The second call ends
+    # the review whatever is still unseen: a reminder, not a wall.
+    coverage_reminded: bool = False
+    # How many more model turns (Messages API) or tool calls (CLI) the review
+    # has after the current one, set by the runner before each dispatch; None
+    # when unknown. The reminder needs room for one read and one more sign-off,
+    # or it turns a finished review into one that ran out of budget unsigned.
+    calls_left: Optional[int] = None
     _attempts: Dict[str, int] = field(default_factory=dict)
 
     def note_file(self, path: str) -> None:
@@ -196,6 +211,10 @@ class ToolResult:
     # one file was asked for, and when the context budget refused the result —
     # `apply` runs on delivery and on nothing else.
     whole_diff: bool = False
+    # Paths this result carried whole: each file's diff with nothing cut from
+    # it. A single-file diff uncut is its file; a whole-change diff trimmed at
+    # a file boundary still carries every file above the cut whole.
+    diffs_whole: Tuple[str, ...] = ()
 
     def apply(self, session: "Session") -> None:
         """Record what this result means, now that it is going to the model."""
@@ -207,6 +226,28 @@ class ToolResult:
             session.diff_truncated = True
         if self.whole_diff:
             session.whole_diff_delivered = True
+        for path in self.diffs_whole:
+            if path not in session.diffs_whole:
+                session.diffs_whole.append(path)
+
+
+# How many unseen paths the reminder names before it says how many more.
+MAX_UNSEEN_NAMED = 20
+# One read and one more sign-off.
+MIN_CALLS_FOR_REMINDER = 2
+
+
+def unseen_source(ws: Workspace, session: "Session") -> List[str]:
+    """Changed source files whose diff never reached the reviewer whole.
+
+    Empty once the whole change was delivered uncut: that is every file at
+    once. Otherwise the reviewable source (`reviewable_source_paths`) less the
+    files whose own diff arrived whole.
+    """
+    if session.whole_diff_delivered:
+        return []
+    seen = set(session.diffs_whole)
+    return [p for p in reviewable_source_paths(ws) if p not in seen]
 
 
 def _whole_change_delivered(ws: Workspace, path: str, truncated: bool) -> bool:
@@ -872,7 +913,28 @@ def _handle_get_diff(ws: Workspace, session: Session, args: Dict[str, Any]) -> T
         # it leaves the body looking complete: a source file git will not
         # print. See `_whole_change_delivered`.
         whole_diff=_whole_change_delivered(ws, path, truncated_change),
+        diffs_whole=_files_whole(body, cut, ws.last_diff_truncated),
     )
+
+
+def _files_whole(body: str, cut, read_cut: bool) -> Tuple[str, ...]:
+    """The files this diff body carries with nothing cut from them.
+
+    None when the workspace cut the read: its byte ceiling can stop inside any
+    file, and nothing in the body says which. Otherwise every file in the body,
+    less the one a mid-file trim stopped inside; a boundary trim leaves the
+    files above it whole, which is what its note tells the model.
+    """
+    if read_cut:
+        return ()
+    paths = _paths_in_diff(body)
+    if cut.mid_file:
+        if not cut.inside_file:
+            # The cut file could not be named, so no file in the body can be
+            # vouched for as the whole one.
+            return ()
+        paths = [p for p in paths if p != cut.inside_file]
+    return tuple(paths)
 
 
 def _handle_list_directory(ws: Workspace, session: Session, args: Dict[str, Any]) -> ToolResult:
@@ -1046,6 +1108,29 @@ def _handle_finish_review(ws: Workspace, session: Session, args: Dict[str, Any])
         return ToolResult(
             "The review is already recorded as finished. Stop here.",
             "finish_review (repeat, ignored)",
+        )
+
+    unseen = unseen_source(ws, session)
+    room = session.calls_left is None or session.calls_left >= MIN_CALLS_FOR_REMINDER
+    if unseen and not session.coverage_reminded and room:
+        # Once. Codex, 2026-12-16: the reviewer chose file by file on the
+        # larger changes and stopped with source unseen; telling it which, at
+        # the moment it says it is done, is the cheapest way to close that. A
+        # second refusal would be a wall, and this function must never leave a
+        # review with no way to end.
+        session.coverage_reminded = True
+        shown = ", ".join("`{}`".format(p) for p in unseen[:MAX_UNSEEN_NAMED])
+        more = len(unseen) - MAX_UNSEEN_NAMED
+        return ToolResult(
+            "Not recorded as finished yet: {} changed source file(s) never "
+            "reached you whole: {}{}. Read their diffs with `get_diff` (with "
+            "`path`), then call `finish_review` again. A second call is "
+            "accepted as it is; any file still unseen is then reported as not "
+            "reviewed, whatever the summary says about it.".format(
+                len(unseen), shown,
+                " and {} more".format(more) if more > 0 else ""),
+            "finish_review: {} source file(s) unseen, reminded".format(len(unseen)),
+            is_error=True,
         )
 
     session.finished = True

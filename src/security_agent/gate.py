@@ -355,6 +355,12 @@ def _partial(outcome: ScanOutcome) -> bool:
             # path is source, so a PNG stays a disclosed non-source change and
             # blocks nothing. Three states, which is the ruling.
             or bool(outcome.coverage.unreadable_source)
+            # **Source the reviewer was never shown.** The reviewer read the
+            # change file by file, was reminded at `finish_review` which source
+            # it had not seen, and stopped anyway. "No findings" over those
+            # files would be said about code nobody looked at (svc-wallet PR 37,
+            # 2026-12-15). Forgivable like every other partial review.
+            or bool(outcome.coverage.unseen_source)
             or _nothing_was_readable(outcome))
 
 
@@ -449,6 +455,18 @@ def truncation_remedy(code: Callable[[str], str] = lambda text: text) -> str:
 
 
 def _why_partial(outcome: ScanOutcome) -> str:
+    """The reason, with the unseen source named when a cut diff took the lead."""
+    reason = _why_partial_first(outcome)
+    unseen = outcome.coverage.unseen_source
+    if unseen and outcome.coverage.diff_truncated and outcome.complete \
+            and not outcome.coverage.context_refusals \
+            and not outcome.coverage.unreadable_source:
+        reason += (" Changed source never shown whole: {}."
+                   .format(", ".join(unseen[:4])))
+    return reason
+
+
+def _why_partial_first(outcome: ScanOutcome) -> str:
     """The sentence naming which of the three happened, for the author to act on.
 
     Each is named separately because the remedy is different: nothing about turn
@@ -468,6 +486,16 @@ def _why_partial(outcome: ScanOutcome) -> str:
         return ("{} changed source file(s) could not be read — git treats "
                 "them as binary, which one NUL byte is enough to do: {}"
                 .format(len(hidden), ", ".join(sorted(hidden)[:4])))
+    unseen = outcome.coverage.unseen_source
+    if unseen and outcome.complete and not outcome.coverage.context_refusals \
+            and not outcome.coverage.diff_truncated:
+        # A refused result and a cut diff have their own sentences and
+        # remedies; with a cut, the unseen files are added to that sentence
+        # (`_why_partial`), because `diff_truncated` stays set after any one
+        # cut and does not by itself explain a file that was simply skipped.
+        return ("{} changed source file(s) never reached the reviewer whole: it "
+                "read the change file by file and stopped without them: {}"
+                .format(len(unseen), ", ".join(unseen[:4])))
     refusals = outcome.coverage.context_refusals
     if refusals:
         also = ("" if outcome.complete else
