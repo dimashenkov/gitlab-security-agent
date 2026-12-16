@@ -74,7 +74,9 @@ def build(cfg: Config, ws: Workspace, mode: str) -> str:
             "",
             "## How to work",
             "",
-            "Start with `list_changed_files`, then `get_diff` to see the change. "
+            "Start with `list_changed_files`, then `get_diff` without `path` "
+            "to see the whole change at once; ask for single files only when "
+            "the whole diff is cut. "
             "From there, follow the code: read the files the diff touches in "
             "full when the diff alone does not settle a question, and use "
             "`search_code` to find callers, validators, and other uses of "

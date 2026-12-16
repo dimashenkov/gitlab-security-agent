@@ -807,6 +807,13 @@ def _coverage_section(cfg: Config, outcome: ScanOutcome, decision: Decision) -> 
     cov = outcome.coverage
     if cov.changed:
         lines += [_coverage_line(cov), ""]
+    if cov.unseen_source:
+        # Apart from the coverage line, which counts files opened by name: this
+        # is the source whose diff never reached the reviewer at all.
+        names = ", ".join(_code_span(f) for f in cov.unseen_source[:COVERAGE_NAMES])
+        if len(cov.unseen_source) > COVERAGE_NAMES:
+            names += " and {} more".format(len(cov.unseen_source) - COVERAGE_NAMES)
+        lines += ["**Source not reviewed ({}):** {}".format(len(cov.unseen_source), names), ""]
     if cov.deleted:
         # Deletions are filtered out of `changed` — that list is what a reviewer
         # is asked to open, and a deleted file cannot be opened — so until this

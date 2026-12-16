@@ -99,6 +99,7 @@ from .tools import Session
 from .workspace import (
     Workspace,
     inventory_notes,
+    reviewable_source_paths,
     unreadable_source_paths,
 )
 
@@ -708,6 +709,9 @@ class ClaudeCodeRunner:
             # NUL byte is a file "no findings" would be said about unseen.
             outcome.coverage.unreadable_source = unreadable_source_paths(
                 self.ws)
+            # The source the reviewer is answerable for; which of it was seen
+            # comes from the session.
+            outcome.coverage.source = reviewable_source_paths(self.ws)
             # What a rule hid, deletions included. Both runners fill coverage
             # and both had the same gap: `changed_objects` applies the filters
             # as it reads, so an excluded deletion reached no field at all.
@@ -1267,6 +1271,7 @@ def _apply_session(outcome: ScanOutcome, session: Session) -> None:
     # The child is where `get_diff` ran and where the budget decided whether its
     # result was delivered; nothing in the parent can know it.
     outcome.coverage.whole_diff_delivered = session.whole_diff_delivered
+    outcome.coverage.diffs_whole = list(session.diffs_whole)
 
 
 # --------------------------------------------------------------- environment

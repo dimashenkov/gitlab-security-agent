@@ -412,6 +412,8 @@ class MCPServer:
             call_id = self.journal.tool_started(
                 name, arguments, turn=self.session.turn)
 
+        # The calls after this one, for `finish_review`'s reminder.
+        self.session.calls_left = max(self.allowance.ceiling - self.allowance.spent, 0)
         try:
             result = dispatch(self.ws, self.session, name, arguments)
         except Exception as exc:

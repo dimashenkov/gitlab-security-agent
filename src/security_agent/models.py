@@ -1180,6 +1180,21 @@ class Coverage:
     # and real images, all of which are disclosed and none of which makes a
     # review incomplete. This one does. Codex, 2026-09-09.
     unreadable_source: List[str] = field(default_factory=list)
+    # The changed source the reviewer is answerable for having seen
+    # (`workspace.reviewable_source_paths`), and the files whose diff reached it
+    # whole (`Session.diffs_whole`). Together they say which source was never
+    # shown, for a reviewer that went file by file (svc-wallet PR 37,
+    # 2026-12-15: 9 of 25 changed files unseen, code among them).
+    source: List[str] = field(default_factory=list)
+    diffs_whole: List[str] = field(default_factory=list)
+
+    @property
+    def unseen_source(self) -> List[str]:
+        """Changed source whose diff never reached the reviewer whole."""
+        if self.whole_diff_delivered:
+            return []
+        seen = set(self.diffs_whole)
+        return [path for path in self.source if path not in seen]
 
     @property
     def unopened(self) -> List[str]:
@@ -1205,6 +1220,9 @@ class Coverage:
             "deleted": self.deleted,
             "whole_diff_delivered": self.whole_diff_delivered,
             "unreadable_source": list(self.unreadable_source),
+            "source": list(self.source),
+            "diffs_whole": list(self.diffs_whole),
+            "unseen_source": self.unseen_source,
             "unopened": self.unopened,
             "complete": self.complete,
         }

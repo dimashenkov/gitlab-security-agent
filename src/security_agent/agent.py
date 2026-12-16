@@ -42,6 +42,7 @@ from .transport import TransportFailure, split_capability_error, stream_message
 from .workspace import (
     Workspace,
     inventory_notes,
+    reviewable_source_paths,
     unreadable_source_paths,
 )
 
@@ -193,6 +194,9 @@ class SecurityAgent:
             # NUL byte is a file "no findings" would be said about unseen.
             outcome.coverage.unreadable_source = unreadable_source_paths(
                 self.ws)
+            # The source the reviewer is answerable for; which of it was seen
+            # comes from the session.
+            outcome.coverage.source = reviewable_source_paths(self.ws)
             # What a rule hid, deletions included. `changed_objects` applies
             # both filters as it reads, so an excluded *deletion* used to
             # appear in no field of `Coverage` at all, and `excluded` was
@@ -366,6 +370,7 @@ class SecurityAgent:
         # a result is delivered, and delivery is decided by the budget rather
         # than by the workspace that produced the text.
         outcome.coverage.whole_diff_delivered = self.session.whole_diff_delivered
+        outcome.coverage.diffs_whole = list(self.session.diffs_whole)
         outcome.metrics = self.session.metrics
         outcome.rejected_claims = list(self.session.rejected)
         outcome.duplicates_dropped = self.session.duplicates_dropped
@@ -468,6 +473,8 @@ class SecurityAgent:
         for block in tool_uses:
             name = getattr(block, "name", "")
             args = getattr(block, "input", {}) or {}
+            # The turns after this one, for `finish_review`'s reminder.
+            self.session.calls_left = max(self.cfg.max_turns - self.session.turn, 0)
             result = dispatch(self.ws, self.session, name, args)
             self.session.tool_calls.append(ToolCallRecord(
                 turn=self.session.turn,
